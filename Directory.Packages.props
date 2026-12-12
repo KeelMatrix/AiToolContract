@@ -5,6 +5,7 @@
     <AiToolContractAbstractionsVersion Condition="'$(AiToolContractAbstractionsVersion)' == ''">[10.0.0,11.0.0)</AiToolContractAbstractionsVersion>
   </PropertyGroup>
   <ItemGroup>
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="$(AiToolContractAbstractionsVersion)" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="3.3.4" />
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.400" />

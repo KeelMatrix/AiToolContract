@@ -254,7 +254,9 @@ if ((Test-Path -LiteralPath $nupkgPath -PathType Leaf) -and (Test-Path -LiteralP
             Require ($groups.Count -eq 2) 'Nuspec dependency groups do not cover exactly net8.0 and netstandard2.0.'
             foreach ($group in $groups) {
                 Require ($group.targetFramework -in @('net8.0', '.NETStandard2.0')) "Unexpected dependency target framework '$($group.targetFramework)'."
-                $dependency = @($group.dependency)
+                $dependency = @($group.dependency | Where-Object id -CEQ 'Microsoft.Extensions.AI.Abstractions')
+                $json = @($group.dependency | Where-Object id -CEQ 'System.Text.Json')
+                Require (@($group.dependency).Count -eq 2 -and $json.Count -eq 1 -and $json[0].version -ceq '10.0.16') "Unexpected JSON dependency for '$($group.targetFramework)'."
                 Require ($dependency.Count -eq 1 -and $dependency[0].id -ceq 'Microsoft.Extensions.AI.Abstractions' -and $dependency[0].version -ceq '[10.0.0, 11.0.0)') "Unexpected dependency declaration for '$($group.targetFramework)'."
             }
             if ($rootIconPresent) {
