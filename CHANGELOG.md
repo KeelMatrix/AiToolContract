@@ -4,6 +4,10 @@ This file records consumer-facing changes to KeelMatrix.AiToolContract.
 
 ## [Unreleased]
 
+### Changed
+
+- Both target frameworks require System.Text.Json 10.0.16 or later and continue to support Microsoft.Extensions.AI.Abstractions 10.x.
+
 ### Fixed
 
 - Adds repository classification metadata for website discovery of existing releases and matching tags for future packages, with source and archive validation.

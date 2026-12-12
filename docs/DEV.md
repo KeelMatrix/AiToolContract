@@ -57,10 +57,12 @@ Build the minimum supported abstraction package and the current tested package w
 
 ```powershell
 dotnet build .\src\KeelMatrix.AiToolContract\KeelMatrix.AiToolContract.csproj -c Release -p:AiToolContractAbstractionsVersion=10.0.0
-dotnet build .\src\KeelMatrix.AiToolContract\KeelMatrix.AiToolContract.csproj -c Release -p:AiToolContractAbstractionsVersion=10.11.0
+dotnet build .\src\KeelMatrix.AiToolContract\KeelMatrix.AiToolContract.csproj -c Release -p:AiToolContractAbstractionsVersion=10.11.1
 ```
 
 Both endpoints run the semantic regression suite, compile both shipping TFMs, and restore isolated package consumers.
+
+Central transitive pinning promotes `System.Text.Json` to a minimum dependency of 10.0.16 in both packed dependency groups. The package gate checks those groups alongside the `Microsoft.Extensions.AI.Abstractions` range of `[10.0.0, 11.0.0)`. The .NET 8 smoke app checks the loaded JSON product version after exercising the baseline and reports its file version and location.
 
 To run the same tests against the netstandard2.0 library asset on the net8.0 test host, add `-p:AiToolContractTestLibraryFramework=netstandard2.0` to the test-project command. CI does this at both dependency endpoints on each supported operating system.
 
@@ -68,10 +70,10 @@ The shipping assembly is the only project with Public API baselines. The package
 
 ## Release validation
 
-The release state is defined by `CHANGELOG.md` and the shipping project's package ID and version. After building the package, validate the intended tag without creating it:
+The release state is defined by `CHANGELOG.md` and the shipping project's package ID and version. The package gate uses the project's version and release notes and rejects conflicting overrides. After building the package and finalizing its changelog, validate the intended tag without creating it:
 
 ```powershell
-pwsh -NoProfile -File .\scripts\Validate-Release.ps1 -Version 0.1.0 -Tag v0.1.0 -PackageDirectory .\artifacts\package-gate -RequireFinalizedChangelog
+pwsh -NoProfile -File .\scripts\Validate-Release.ps1 -Version 0.1.1 -Tag v0.1.1 -PackageDirectory .\artifacts\package-gate -RequireFinalizedChangelog
 ```
 
 The tag workflow runs this same check before authentication or publication. It rejects an unfinished changelog, invalid release date, obvious first-release repair-history wording, an unexpected artifact set, or a mismatch between the tag, configured package identity, and identity embedded in either archive. `tests/Validate-Release.Tests.ps1` covers rejection and successful finalized input, including failure propagation through the workflow's validation command.
@@ -82,7 +84,7 @@ After the package gate has produced the archive, create the isolated smoke feed,
 
 ```powershell
 New-Item -ItemType Directory -Path .\smoke\feed -Force | Out-Null
-Copy-Item .\artifacts\package-gate\KeelMatrix.AiToolContract.0.1.0.nupkg .\smoke\feed\KeelMatrix.AiToolContract.0.1.0.nupkg -Force
+Copy-Item .\artifacts\package-gate\KeelMatrix.AiToolContract.0.1.1.nupkg .\smoke\feed\KeelMatrix.AiToolContract.0.1.1.nupkg -Force
 $smokePackages = Join-Path $env:TEMP 'ai-tool-contract-smoke-packages'
 dotnet restore .\smoke\PackageConsumer\PackageConsumer.csproj --configfile .\smoke\PackageConsumer\NuGet.config --packages $smokePackages --no-cache
 dotnet build .\smoke\PackageConsumer\PackageConsumer.csproj -c Release --no-restore
@@ -97,7 +99,7 @@ The consumer captures a real `AIFunction`, round-trips a baseline, verifies clea
 
 `RawMemberLocationTests` covers arbitrary names before keyword validation, flat-versus-nested aliases, exact/overflow counters, duplicate and unsupported rejection, and decoder context. It exercises both schema roles at root, property, items, and mixed placements, with valid normalized siblings for comparison and serialization.
 
-The CI/release-equivalent command is `pwsh .\scripts\Invoke-PackageConsumerSmoke.ps1 -PackagePath <exact-nupkg> -Version <package-version> -AbstractionsVersion 10.11.0`; it runs the net8.0 consumer and compiles a separate netstandard2.0 consumer against that exact archive.
+The CI/release-equivalent command is `pwsh .\scripts\Invoke-PackageConsumerSmoke.ps1 -PackagePath <exact-nupkg> -Version <package-version> -AbstractionsVersion 10.11.1`; it runs the net8.0 consumer and compiles a separate netstandard2.0 consumer against that exact archive.
 
 Clean up the isolated feed and package cache after the smoke run:
 

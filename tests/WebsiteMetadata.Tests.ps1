@@ -126,6 +126,7 @@ try {
         $global:LASTEXITCODE = 0
         @{ Properties = @{
             IsPackable = 'true'; IsShippingProject = 'true'; GenerateDocumentationFile = 'true'
+            Version = '1.2.3'; PackageReleaseNotes = 'Example release.'
             PackageId = $package.PackageId; PackageTags = $package.PackageTags
             PackageProjectUrl = $package.PackageProjectUrl; RepositoryUrl = $package.RepositoryUrl
             RepositoryType = $package.RepositoryType
@@ -140,6 +141,14 @@ try {
         if (($valid -and $message -cne 'METADATA_RESTORE_REACHED') -or
             (-not $valid -and $message -notlike 'Website metadata*')) {
             throw "Package gate metadata failure propagation is incorrect: $message"
+        }
+    }
+    foreach ($conflict in @(@{ Version = '1.2.2' }, @{ PackageReleaseNotes = 'Old release.' })) {
+        $message = ''
+        try { & (Join-Path $temporaryRoot 'scripts/Verify-Package.ps1') -AllowMissingIcon @conflict *> $null }
+        catch { $message = $_.Exception.Message }
+        if ($message -notlike '*must match the shipping project*') {
+            throw "Conflicting package metadata did not stop the gate before restore: $message"
         }
     }
     Set-Content -LiteralPath (Join-Path $temporaryRoot 'keelmatrix.website.json') '{}'

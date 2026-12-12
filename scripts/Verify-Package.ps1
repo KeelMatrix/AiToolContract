@@ -3,8 +3,8 @@
 param(
     [ValidateSet('Release')]
     [string] $Configuration = 'Release',
-    [string] $Version = '0.1.0',
-    [string] $PackageReleaseNotes = 'Initial public release.',
+    [string] $Version,
+    [string] $PackageReleaseNotes,
     [switch] $AllowMissingIcon
 )
 
@@ -111,7 +111,7 @@ function Assert-ExactEntries([string[]] $actual, [string[]] $expected, [string] 
 $projectPaths = @(Get-ChildItem -LiteralPath $repoRoot -Recurse -Filter '*.csproj' -File | Where-Object { $_.FullName -notmatch '[/\\](bin|obj)[/\\]' } | Sort-Object FullName)
 $projectEvaluations = [System.Collections.Generic.List[object]]::new()
 foreach ($projectPath in $projectPaths) {
-    $evaluationOutput = & dotnet msbuild $projectPath.FullName -nologo "-p:Configuration=$Configuration" '-getProperty:IsPackable,IsShippingProject,GenerateDocumentationFile' 2>&1
+    $evaluationOutput = & dotnet msbuild $projectPath.FullName -nologo "-p:Configuration=$Configuration" '-getProperty:IsPackable,IsShippingProject,GenerateDocumentationFile,Version,PackageReleaseNotes' 2>&1
     if ($LASTEXITCODE -ne 0) {
         Fail "MSBuild packability evaluation failed for '$($projectPath.FullName)'."
         continue
@@ -128,6 +128,8 @@ foreach ($projectPath in $projectPaths) {
                 IsPackable = $isPackable
                 IsShippingProject = $isShippingProject
                 GenerateDocumentationFile = $generateDocumentationFile
+                Version = [string]$evaluation.Properties.Version
+                PackageReleaseNotes = [string]$evaluation.Properties.PackageReleaseNotes
             })
     }
     catch {
@@ -148,8 +150,15 @@ if ($failures.Count -gt 0) {
     throw "Package gate source validation failed: $($failures -join ' ')"
 }
 
+$shipping = $packableShippingProjects[0]
+if (-not $Version) { $Version = $shipping.Version }
+if (-not $PackageReleaseNotes) { $PackageReleaseNotes = $shipping.PackageReleaseNotes }
+if ($Version -cne $shipping.Version -or $PackageReleaseNotes -cne $shipping.PackageReleaseNotes) {
+    throw 'Package version and release notes must match the shipping project.'
+}
+
 Write-Host "Package gate root: $repoRoot"
-Write-Host 'PACKAGE_ICON_CHECK: repository-root icon.png is required by the pack configuration at src/KeelMatrix.AiToolContract/KeelMatrix.AiToolContract.csproj:12 and :26.'
+Write-Host 'PACKAGE_ICON_CHECK: src/KeelMatrix.AiToolContract/KeelMatrix.AiToolContract.csproj requires repository-root icon.png.'
 $rootIconPath = Join-Path $repoRoot 'icon.png'
 $rootIconPresent = Test-Path -LiteralPath $rootIconPath -PathType Leaf
 if (-not $rootIconPresent) {
@@ -181,10 +190,9 @@ Run-Step 'dotnet restore .\KeelMatrix.AiToolContract.sln --configfile .\NuGet.co
     dotnet restore $solution --configfile (Join-Path $repoRoot 'NuGet.config') --no-cache --force
 }
 Run-Step 'dotnet pack .\src\KeelMatrix.AiToolContract\KeelMatrix.AiToolContract.csproj -c Release --no-restore -o .\artifacts\package-gate' {
-    dotnet pack $project -c $Configuration --no-restore -p:Version=$Version -p:PackageReleaseNotes=$PackageReleaseNotes -o $artifactDirectory
+    dotnet pack $project -c $Configuration --no-restore -o $artifactDirectory
 }
 
-$version = $Version
 $packageId = 'KeelMatrix.AiToolContract'
 $nupkgName = "$packageId.$version.nupkg"
 $snupkgName = "$packageId.$version.snupkg"
@@ -251,9 +259,8 @@ if ((Test-Path -LiteralPath $nupkgPath -PathType Leaf) -and (Test-Path -LiteralP
             Require ($metadata.repository.branch -ceq 'refs/heads/main') 'Nuspec repository branch metadata is incorrect.'
             Require ($metadata.repository.commit -ceq (& git -C $repoRoot rev-parse HEAD).Trim()) 'Nuspec repository commit metadata is incorrect.'
             $groups = @($metadata.dependencies.group)
-            Require ($groups.Count -eq 2) 'Nuspec dependency groups do not cover exactly net8.0 and netstandard2.0.'
+            Require ($groups.Count -eq 2 -and 'net8.0' -cin $groups.targetFramework -and '.NETStandard2.0' -cin $groups.targetFramework) 'Nuspec dependency groups do not cover exactly net8.0 and netstandard2.0.'
             foreach ($group in $groups) {
-                Require ($group.targetFramework -in @('net8.0', '.NETStandard2.0')) "Unexpected dependency target framework '$($group.targetFramework)'."
                 $dependency = @($group.dependency | Where-Object id -CEQ 'Microsoft.Extensions.AI.Abstractions')
                 $json = @($group.dependency | Where-Object id -CEQ 'System.Text.Json')
                 Require (@($group.dependency).Count -eq 2 -and $json.Count -eq 1 -and $json[0].version -ceq '10.0.16') "Unexpected JSON dependency for '$($group.targetFramework)'."

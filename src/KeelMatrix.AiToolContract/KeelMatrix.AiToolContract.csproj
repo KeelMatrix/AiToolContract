@@ -4,17 +4,16 @@
     <IsShippingProject>true</IsShippingProject>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>KeelMatrix.AiToolContract</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Authors>KeelMatrix</Authors>
     <Company>KeelMatrix</Company>
     <Description>Baseline and compatibility-check the model-visible contracts of Microsoft.Extensions.AI tools.</Description>
     <PackageTags>ai;microsoft-extensions-ai;aifunction;function-calling;tool-calling;json-schema;testing;compatibility;keelmatrix-public-product;keelmatrix-primary</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon Condition="Exists('../../icon.png')">icon.png</PackageIcon>
-    <PackageReleaseNotes>Initial public release.</PackageReleaseNotes>
+    <PackageReleaseNotes>Requires System.Text.Json 10.0.16 or later for both target frameworks.</PackageReleaseNotes>
     <IncludeBuildOutput>true</IncludeBuildOutput>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
-    <NoWarn>$(NoWarn);NU5046</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

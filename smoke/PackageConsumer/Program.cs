@@ -154,4 +154,8 @@ foreach (var output in new[] { false, true })
     Require(!unsupportedFailure.Succeeded && unsupportedFailure.Diagnostic?.Kind == AiToolDiagnosticKind.UnsupportedClassification && unsupportedFailure.Diagnostic.Message.Contains(role + "[\"properties[\\u0022x\\u0022].items\"]", StringComparison.Ordinal), "An unsupported member lost its quoted location.");
 }
 
+var jsonAssembly = typeof(JsonDocument).Assembly;
+var jsonFile = System.Diagnostics.FileVersionInfo.GetVersionInfo(jsonAssembly.Location);
+Console.WriteLine($"Runtime {Environment.Version}, System.Text.Json {jsonFile.ProductVersion} (file {jsonFile.FileVersion}) at {jsonAssembly.Location}");
+Require(jsonFile.ProductVersion?.Split('+')[0] == "10.0.16", "The net8.0 smoke consumer did not load the expected System.Text.Json package.");
 Console.WriteLine("CONSUMER_SMOKE_PASS");

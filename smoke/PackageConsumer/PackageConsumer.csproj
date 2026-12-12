@@ -6,8 +6,8 @@
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <IsPackable>false</IsPackable>
-    <AiToolContractConsumerVersion Condition="'$(AiToolContractConsumerVersion)' == ''">0.1.0</AiToolContractConsumerVersion>
-    <AiToolContractConsumerAbstractionsVersion Condition="'$(AiToolContractConsumerAbstractionsVersion)' == ''">10.11.0</AiToolContractConsumerAbstractionsVersion>
+    <AiToolContractConsumerVersion Condition="'$(AiToolContractConsumerVersion)' == ''">0.1.1</AiToolContractConsumerVersion>
+    <AiToolContractConsumerAbstractionsVersion Condition="'$(AiToolContractConsumerAbstractionsVersion)' == ''">10.11.1</AiToolContractConsumerAbstractionsVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="KeelMatrix.AiToolContract" Version="$(AiToolContractConsumerVersion)" />

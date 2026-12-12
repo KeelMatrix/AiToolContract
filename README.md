@@ -5,7 +5,7 @@ KeelMatrix.AiToolContract baselines and compatibility-checks the model-visible c
 ## Install
 
 ```sh
-dotnet add package KeelMatrix.AiToolContract --version 0.1.0
+dotnet add package KeelMatrix.AiToolContract
 ```
 
 ## Quick Start
@@ -35,6 +35,8 @@ No model, provider, API key, or network call is required. Capture reads callable
 ## Supported frameworks
 
 The package targets `net8.0` and `netstandard2.0` and is intended for cross-platform .NET applications on Windows, Linux, and macOS.
+
+The [unreleased build](CHANGELOG.md#unreleased) requires `System.Text.Json` 10.0.16 or later on both targets. It keeps the `Microsoft.Extensions.AI.Abstractions` range at 10.x. Version 0.1.0 gets its JSON dependency through the selected abstractions package.
 
 ## What is classified
 

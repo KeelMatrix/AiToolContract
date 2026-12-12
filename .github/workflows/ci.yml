@@ -27,15 +27,15 @@ jobs:
           - os: ubuntu-latest
             abstractions: 10.0.0
           - os: ubuntu-latest
-            abstractions: 10.11.0
+            abstractions: 10.11.1
           - os: windows-latest
             abstractions: 10.0.0
           - os: windows-latest
-            abstractions: 10.11.0
+            abstractions: 10.11.1
           - os: macos-latest
             abstractions: 10.0.0
           - os: macos-latest
-            abstractions: 10.11.0
+            abstractions: 10.11.1
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -169,10 +169,10 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($abstractionsVersion in @('10.0.0', '10.11.0')) {
+          foreach ($abstractionsVersion in @('10.0.0', '10.11.1')) {
             ./scripts/Invoke-PackageConsumerSmoke.ps1 `
-              -PackagePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/package-gate/KeelMatrix.AiToolContract.0.1.0.nupkg') `
-              -Version '0.1.0' `
+              -PackagePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/package-gate/KeelMatrix.AiToolContract.0.1.1.nupkg') `
+              -Version '0.1.1' `
               -AbstractionsVersion $abstractionsVersion
             if ($LASTEXITCODE -ne 0) { throw 'Package consumer verification failed.' }
           }

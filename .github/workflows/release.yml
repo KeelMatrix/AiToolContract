@@ -84,7 +84,7 @@ jobs:
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ steps.release-version.outputs.version }}
-        run: ./scripts/Verify-Package.ps1 -Version $env:RELEASE_VERSION -PackageReleaseNotes 'Initial public release.'
+        run: ./scripts/Verify-Package.ps1 -Version $env:RELEASE_VERSION
 
       - name: Validate release contract
         shell: pwsh
@@ -97,7 +97,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.release-version.outputs.version }}
         run: |
-          foreach ($abstractionsVersion in @('10.0.0', '10.11.0')) {
+          foreach ($abstractionsVersion in @('10.0.0', '10.11.1')) {
             ./scripts/Invoke-PackageConsumerSmoke.ps1 -PackagePath "./artifacts/package-gate/KeelMatrix.AiToolContract.$env:RELEASE_VERSION.nupkg" -Version $env:RELEASE_VERSION -AbstractionsVersion $abstractionsVersion
             if ($LASTEXITCODE -ne 0) { throw 'Package consumer verification failed.' }
           }

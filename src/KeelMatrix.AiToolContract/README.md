@@ -5,7 +5,7 @@ Capture and review the model-visible contracts of Microsoft.Extensions.AI tools.
 ## Install
 
 ```sh
-dotnet add package KeelMatrix.AiToolContract --version 0.1.0
+dotnet add package KeelMatrix.AiToolContract --version 0.1.1
 ```
 
 ## Quick Start
@@ -32,6 +32,8 @@ This library is offline. It does not call a model, provider, network endpoint, o
 ## Supported frameworks
 
 The package targets `net8.0` and `netstandard2.0` and is intended for cross-platform .NET applications on Windows, Linux, and macOS.
+
+Both targets require `Microsoft.Extensions.AI.Abstractions` 10.x and `System.Text.Json` 10.0.16 or later. When the shared framework supplies JSON, the application runtime determines the loaded version.
 
 Malformed schemas and valid schema forms whose semantics are not represented by the closed normalized model fail closed with an explicit diagnostic. Standard JSON Schema type arrays express nullability; the OpenAPI `nullable` keyword is unsupported.
 
