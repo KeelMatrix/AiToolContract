@@ -7,8 +7,8 @@ $temporaryRoot = Join-Path ([IO.Path]::GetTempPath()) "ai-tool-contract-release-
 $packageDirectory = Join-Path $temporaryRoot 'artifacts/package-gate'
 $projectPath = Join-Path $temporaryRoot 'src/KeelMatrix.AiToolContract/KeelMatrix.AiToolContract.csproj'
 
-function Write-Package([string] $Extension, [string] $Id = 'KeelMatrix.AiToolContract', [string] $Version = '0.1.0') {
-    $path = Join-Path $packageDirectory "KeelMatrix.AiToolContract.0.1.0.$Extension"
+function Write-Package([string] $Extension, [string] $Id = 'KeelMatrix.AiToolContract', [string] $Version = '0.1.0', [string] $FileVersion = '0.1.0') {
+    $path = Join-Path $packageDirectory "KeelMatrix.AiToolContract.$FileVersion.$Extension"
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
     $archive = [IO.Compression.ZipFile]::Open($path, [IO.Compression.ZipArchiveMode]::Create)
     try {
@@ -26,12 +26,13 @@ function Assert-Condition([bool] $Condition, [string] $Message) {
     }
 }
 
-function Invoke-Validator([hashtable] $Parameters) {
+function Invoke-Validator([hashtable] $Parameters, [switch] $ExpectRejection) {
     $failed = $false
     try {
         & $scriptPath @Parameters | Out-Host
     }
     catch {
+        if ($ExpectRejection -and $_.Exception.Message -notlike 'Release validation failed:*') { throw }
         $failed = $true
     }
     return $failed
@@ -166,8 +167,8 @@ No unreleased changes.
 
     $packageGatePath = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/Verify-Package.ps1'
     $packageGate = Get-Content -LiteralPath $packageGatePath -Raw
-    $projectPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'src/KeelMatrix.AiToolContract/KeelMatrix.AiToolContract.csproj'
-    $project = Get-Content -LiteralPath $projectPath -Raw
+    $shippingProjectPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'src/KeelMatrix.AiToolContract/KeelMatrix.AiToolContract.csproj'
+    $project = Get-Content -LiteralPath $shippingProjectPath -Raw
     Assert-Condition ($project -match '<GenerateDocumentationFile>true</GenerateDocumentationFile>') 'The shipping project does not enable XML documentation generation.'
     Assert-Condition ($packageGate -match 'lib/net8\.0/KeelMatrix\.AiToolContract\.xml' -and $packageGate -match 'lib/netstandard2\.0/KeelMatrix\.AiToolContract\.xml') 'The package gate does not require XML documentation for both target frameworks.'
     Assert-Condition ($packageGate -match 'MISSING_PACKAGE_ICON') 'The package gate does not fail closed for a missing icon.'
@@ -188,24 +189,98 @@ No unreleased changes.
     $workflowProbe = Join-Path $temporaryRoot 'release-step.ps1'
     Set-Content -LiteralPath $workflowProbe -Value @'
 $ErrorActionPreference = 'Stop'
-$env:RELEASE_VERSION = '0.1.0'
-$env:RELEASE_TAG = 'v0.1.0'
+$env:RELEASE_VERSION = $args[0]
+$env:RELEASE_TAG = $args[1]
 Set-Location -LiteralPath $PSScriptRoot
 '@
     Add-Content -LiteralPath $workflowProbe -Value $validationCommand
     Add-Content -LiteralPath $workflowProbe -Value "Write-Output 'PUBLICATION_REACHED'"
-    foreach ($case in @('valid', 'planned', 'package-mismatch')) {
-        Set-Content -LiteralPath (Join-Path $temporaryRoot 'CHANGELOG.md') -Value $(if ($case -eq 'planned') { $finalizedChangelog.Replace('Provides', 'Planned') } else { $finalizedChangelog })
-        Write-Package 'nupkg' -Version $(if ($case -eq 'package-mismatch') { '0.1.1' } else { '0.1.0' })
-        $probeOutput = @(Invoke-NestedPwsh -ArgumentList @('-NoProfile', '-NonInteractive', '-File', $workflowProbe) 2>&1)
+
+    function Test-ReleaseCase([string] $Name, [string] $Changelog, [string] $Version = '0.1.1',
+        [string] $Tag = "v$Version", [switch] $Valid, [switch] $Workflow) {
+        Set-Content -LiteralPath (Join-Path $temporaryRoot 'CHANGELOG.md') -Value $Changelog
+        $failed = Invoke-Validator @{
+            Version = $Version
+            Tag = $Tag
+            RepositoryRoot = $temporaryRoot
+            PackageDirectory = $packageDirectory
+            RequireFinalizedChangelog = $true
+        } -ExpectRejection:(!$Valid)
+        Assert-Condition ($failed -ne $Valid.IsPresent) "Unexpected validation result for '$Name' (failed: $failed)."
+        if (-not $Workflow) { return }
+
+        $probeOutput = @(Invoke-NestedPwsh -ArgumentList @('-NoProfile', '-NonInteractive', '-File', $workflowProbe, $Version, $Tag) 2>&1)
         $probeExitCode = $LASTEXITCODE
-        if ($case -eq 'valid') {
-            Assert-Condition ($probeExitCode -eq 0 -and $probeOutput -contains 'PUBLICATION_REACHED') 'The workflow validation step rejected consistent finalized input.'
+        if ($Valid) {
+            Assert-Condition ($probeExitCode -eq 0 -and $probeOutput -contains 'PUBLICATION_REACHED') "The workflow rejected '$Name'."
         }
         else {
-            Assert-Condition ($probeExitCode -ne 0 -and $probeOutput -notcontains 'PUBLICATION_REACHED') "The workflow validation step did not stop publication for '$case'."
+            Assert-Condition ($probeExitCode -ne 0 -and $probeOutput -notcontains 'PUBLICATION_REACHED') "The workflow did not stop publication for '$Name'."
         }
+        Write-Output "Workflow validation '$Name' exited $probeExitCode."
     }
+
+    Test-ReleaseCase 'first release' $finalizedChangelog -Version 0.1.0 -Valid -Workflow
+    Test-ReleaseCase 'planned' $finalizedChangelog.Replace('Provides', 'Planned') -Version 0.1.0 -Workflow
+    Test-ReleaseCase 'empty first release' "## [0.1.0] - 2026-09-26`n`n### Added" -Version 0.1.0
+    $initialFix = $finalizedChangelog.Replace('Provides', 'Fixed')
+    Test-ReleaseCase 'later version does not make the first release a patch' "## [0.1.1] - 2026-11-08`n`n$initialFix" -Version 0.1.0
+    Test-ReleaseCase 'invalid prior date' "$initialFix`n`n## [0.0.1] - 2026-02-30" -Version 0.1.0
+    Write-Package 'nupkg' -Version '0.1.1'
+    Test-ReleaseCase 'package mismatch' $finalizedChangelog -Version 0.1.0 -Workflow
+
+    # Use matching project and archive identities for every patch changelog case.
+    Set-Content -LiteralPath $projectPath -Value '<Project><PropertyGroup><PackageId>KeelMatrix.AiToolContract</PackageId><Version>0.1.1</Version></PropertyGroup></Project>'
+    foreach ($extension in @('nupkg', 'snupkg')) {
+        Remove-Item -LiteralPath (Join-Path $packageDirectory "KeelMatrix.AiToolContract.0.1.0.$extension")
+        Write-Package $extension -Version '0.1.1' -FileVersion '0.1.1'
+    }
+    $heading = '## [0.1.1] - 2026-11-09'
+    $changed = "### Changed`n`n- Both targets now require System.Text.Json 10.0.16 or later."
+    $fixed = "### Fixed`n`n- Fixed the dependency floor for both targets."
+    $history = $finalizedChangelog.Substring($finalizedChangelog.IndexOf('## [0.1.0]'))
+    $patch = "$heading`n`n$changed"
+    Test-ReleaseCase 'changed' "$patch`n`n$history" -Valid -Workflow
+    Test-ReleaseCase 'fixed' "$heading`n`n$fixed`n`n$history" -Valid -Workflow
+    Test-ReleaseCase 'tag mismatch' "$patch`n`n$history" -Tag v0.1.0 -Workflow
+    Test-ReleaseCase 'duplicate' "$patch`n`n$patch`n`n$history" -Workflow
+    foreach ($suffix in @('Planned', 'Draft', '2026-11-08', '2026-02-30', '')) {
+        $conflict = "## [0.1.1] - $suffix`n`n$fixed"
+        Test-ReleaseCase "conflict before ($suffix)" "$conflict`n`n$patch`n`n$history" -Workflow:($suffix -eq 'Planned')
+        Test-ReleaseCase "conflict after ($suffix)" "$patch`n`n$conflict`n`n$history" -Workflow:($suffix -eq 'Planned')
+    }
+    Test-ReleaseCase 'empty' "$heading`n`n$history" -Workflow
+    Test-ReleaseCase 'category only' "$heading`n`n### Changed`n`n$history" -Workflow
+    Test-ReleaseCase 'notes in Unreleased' "## [Unreleased]`n`n$changed`n`n$heading`n`n$history" -Workflow
+    Test-ReleaseCase 'empty category after a note' "$patch`n`n### Fixed`n`n$history"
+    Test-ReleaseCase 'empty category before a note' "$heading`n`n### Added`n`n$fixed`n`n$history"
+    foreach ($body in @('- ', '- ...', '- None.', '- N/A', '- No changes.', '<!-- - Example change. -->',
+            "~~~text`n- Example change.`n~~~", '#### Example', '[0.1.1]: https://example.org/',
+            "## Other`n`n$changed", "  ## [0.1.10] - 2026-11-10`n`n$fixed", "# Appendix`n`n$fixed")) {
+        Test-ReleaseCase "no notes in target ($body)" "$heading`n`n### Changed`n`n$body`n`n$history"
+    }
+    $multiple = "## [Unreleased]`n`n$patch`n`n$fixed`n`n$history"
+    Test-ReleaseCase 'two categories with CRLF' ($multiple -replace '\r?\n', "`r`n") -Valid -Workflow
+    Test-ReleaseCase 'spaces on blank lines' ($multiple -replace '\n\n', "`n  `n") -Valid
+    Test-ReleaseCase 'target last with another version sharing the prefix' "$history`n`n## [0.1.10] - Planned`n`n$patch" -Valid
+    Test-ReleaseCase 'draft text' "$heading`n`n### Changed`n`n- Draft. Not released.`n`n$history" -Workflow
+    Test-ReleaseCase 'pending after a valid note' "$patch`n- Pending release.`n`n$history" -Workflow
+    Test-ReleaseCase 'draft before a valid note' "$heading`n`n### Changed`n- Draft.`n- Updated both targets.`n`n$history" -Workflow
+    foreach ($status in @('Unreleased', 'Planned', 'Unpublished', 'Not yet published', 'Not released',
+            "Not`n  yet released", 'To be released', 'Upcoming', 'Pre-release', 'TBD', 'TODO', 'Work in progress')) {
+        Test-ReleaseCase "draft status ($status)" "$patch`n- $status.`n`n$history"
+    }
+    foreach ($date in @('2026-02-30', '2026-1-1', '2026-11-09 - Draft', [DateTime]::UtcNow.AddDays(1).ToString('yyyy-MM-dd'))) {
+        Test-ReleaseCase "bad date ($date)" "$($patch.Replace('2026-11-09', $date))`n`n$history"
+    }
+    Test-ReleaseCase 'unrelated draft' "## [Unreleased]`n`n- Pending additions.`n`n$patch`n`n$history" -Valid
+    foreach ($alias in @('  ## [0.1.1]', "##`t[0.1.1]", '## [v0.1.1]', '## 0.1.1', '### [0.1.1]')) {
+        Test-ReleaseCase "ambiguous before ($alias)" "## [Unreleased]`n`n$alias - Draft`n`n$patch`n`n$history"
+        Test-ReleaseCase "ambiguous after ($alias)" "$patch`n`n$history`n`n$alias - Draft"
+    }
+    Test-ReleaseCase 'notes under a nested version' "$heading`n`n### [0.1.2]`n`n- Updated both targets.`n`n$history"
+    Test-ReleaseCase 'hidden target' "<!--`n$patch`n-->`n`n$history"
+    Test-ReleaseCase 'code example only' "~~~md`n$patch`n~~~`n`n$history"
 
     $ciWorkflowPath = Join-Path (Split-Path -Parent $PSScriptRoot) '.github/workflows/ci.yml'
     $ciWorkflow = Get-Content -LiteralPath $ciWorkflowPath -Raw

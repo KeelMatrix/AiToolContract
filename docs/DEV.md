@@ -76,7 +76,11 @@ The release state is defined by `CHANGELOG.md` and the shipping project's packag
 pwsh -NoProfile -File .\scripts\Validate-Release.ps1 -Version 0.1.1 -Tag v0.1.1 -PackageDirectory .\artifacts\package-gate -RequireFinalizedChangelog
 ```
 
-The tag workflow runs this same check before authentication or publication. It rejects an unfinished changelog, invalid release date, obvious first-release repair-history wording, an unexpected artifact set, or a mismatch between the tag, configured package identity, and identity embedded in either archive. `tests/Validate-Release.Tests.ps1` covers rejection and successful finalized input, including failure propagation through the workflow's validation command.
+The tag workflow runs `Validate-Release.ps1` before authentication or publication. Use exactly one `## [X.Y.Z] - YYYY-MM-DD` heading for the target version with a valid date no later than today in UTC. Include a release-note bullet in each category. Notes under `Unreleased` or another heading cannot fill an empty release. Duplicate headings and draft markers such as `Planned`, `Draft` and `Not yet published` fail validation.
+
+The initial release uses only `### Added` and describes capabilities without repair history. Later releases can use `### Changed`, `### Fixed` and transition wording to describe differences from a published version. Review the notes against the package for accuracy and relevance.
+
+The validator also rejects unexpected artifacts and mismatches between the tag, project and either archive. Run `pwsh -NoProfile -File ./tests/Validate-Release.Tests.ps1` to exercise the validator and the workflow command with local fixtures.
 
 ## Package-reference consumer smoke
 

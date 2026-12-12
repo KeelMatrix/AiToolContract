@@ -21,6 +21,14 @@ function Assert-Condition([bool] $Condition, [string] $Message) {
     }
 }
 
+function Get-ReleaseDate([string] $Text) {
+    $date = [DateTime]::MinValue
+    if ([DateTime]::TryParseExact($Text, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::None, [ref]$date)) {
+        return $date
+    }
+}
+
 Assert-Condition ($Version -match '^\d+\.\d+\.\d+$') "Version '$Version' is not a stable X.Y.Z version."
 if ($Tag) {
     Assert-Condition ($Tag -ceq "v$Version") "Tag '$Tag' does not match version '$Version'."
@@ -40,49 +48,48 @@ if ($RequireFinalizedChangelog) {
     $changelogPath = Join-Path $root 'CHANGELOG.md'
     Assert-Condition (Test-Path -LiteralPath $changelogPath -PathType Leaf) 'CHANGELOG.md is missing.'
 
-    $changelog = [IO.File]::ReadAllText($changelogPath)
-    $escapedVersion = [regex]::Escape($Version)
-    $releaseHeader = [regex]::Match($changelog, "(?m)^## \[$escapedVersion\] - (?<date>\d{4}-\d{2}-\d{2})\s*$")
-    Assert-Condition $releaseHeader.Success "CHANGELOG.md has no finalized '$Version' release entry."
+    $changelog = [IO.File]::ReadAllText($changelogPath) -replace '\r\n?', "`n"
+    # Hidden comments and fenced examples supply neither headings nor release notes.
+    $changelog = $changelog -replace '(?s)<!--.*?(?:-->|\z)', ''
+    $changelog = $changelog -replace '(?ms)^ {0,3}(?<fence>```+|~~~+)[^\n]*\n.*?(?:^ {0,3}\k<fence>[ \t]*$|\z)', ''
 
-    $releaseDate = [DateTime]::ParseExact(
-        $releaseHeader.Groups['date'].Value,
-        'yyyy-MM-dd',
-        [Globalization.CultureInfo]::InvariantCulture,
-        [Globalization.DateTimeStyles]::AssumeUniversal)
+    # Count target headings before checking the date. An undated second entry is a conflict too.
+    $versionHeading = '(?im)^ {0,3}#{1,6}[ \t]+(?:\[[ \t]*)?v?(?<version>\d+\.\d+\.\d+)(?=\]|[ \t]|$)'
+    $targets = @([regex]::Matches($changelog, $versionHeading) | Where-Object { $_.Groups['version'].Value -ceq $Version })
+    Assert-Condition ($targets.Count -eq 1) "CHANGELOG.md must have exactly one release heading for '$Version'."
+
+    $target = ($changelog.Substring($targets[0].Index) -split '(?m)\n(?= {0,3}#{1,2}(?:[ \t]|$))', 2)[0]
+    $datedHeading = '(?m)^## \[(?<version>\d+\.\d+\.\d+)\] - (?<date>\d{4}-\d{2}-\d{2})[ \t]*$'
+    $releaseHeader = [regex]::Match($target, $datedHeading)
+    Assert-Condition ($releaseHeader.Success -and $releaseHeader.Index -eq 0) "CHANGELOG.md has no finalized '$Version' release date."
+    $releaseDate = Get-ReleaseDate $releaseHeader.Groups['date'].Value
+    Assert-Condition ($null -ne $releaseDate) "CHANGELOG.md has an invalid release date for '$Version'."
     Assert-Condition ($releaseDate.Date -le [DateTime]::UtcNow.Date) 'CHANGELOG.md release date cannot be in the future.'
 
-    $entryStart = $releaseHeader.Index + $releaseHeader.Length
-    $remaining = $changelog.Substring($entryStart)
-    $nextHeader = [regex]::Match($remaining, '(?m)^## \[')
-    $entry = if ($nextHeader.Success) { $remaining.Substring(0, $nextHeader.Index) } else { $remaining }
-    $remediationMarkers = @(
-        'planned',
-        'unreleased',
-        'not yet published',
-        'tbd',
-        'now',
-        'no longer',
-        'previously',
-        'formerly',
-        'used to',
-        'fixed',
-        'fixes',
-        'corrected',
-        'resolved',
-        'addressed',
-        'this removes',
-        'this fixes',
-        'changed from'
-    )
-    $markerPattern = '(?i)(?<!\w)(?:' + (($remediationMarkers | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')(?!\w)'
-    Assert-Condition ($entry -notmatch $markerPattern) "The '$Version' changelog entry contains pre-release remediation wording."
+    $entry = $target.Substring($releaseHeader.Length) -replace '^(?:[ \t]*\n)+', ''
+    Assert-Condition ($entry -notmatch $versionHeading) "The '$Version' changelog entry contains a nested release heading."
+    $wording = $entry -replace '[*_`]', '' -replace '\s+', ' '
+    $draft = '\b(planned|unreleased|unpublished|draft|pending|upcoming|pre[ -]?release|tbd|todo|wip|work in progress|' +
+        'not (?:yet )?(?:published|released|final)|to be (?:published|released|determined))\b'
+    Assert-Condition ($wording -notmatch $draft) "The '$Version' changelog entry is unfinished."
 
-    $categories = @([regex]::Matches($entry, '(?m)^###\s+(.+?)\s*$') | ForEach-Object { $_.Groups[1].Value.Trim() })
-    $otherStableEntries = @([regex]::Matches($changelog, '(?m)^## \[\d+\.\d+\.\d+\] - \d{4}-\d{2}-\d{2}\s*$') | Where-Object { $_.Value -notmatch "^## \[$escapedVersion\]" })
-    if ($otherStableEntries.Count -eq 0) {
-        Assert-Condition ($categories.Count -gt 0 -and $categories -contains 'Added') "The first release entry for '$Version' must contain an Added section."
-        Assert-Condition (@($categories | Where-Object { $_ -cne 'Added' }).Count -eq 0) "The first release entry for '$Version' may contain only an Added section."
+    $categories = $entry -split '(?m)\n(?= {0,3}###(?:[ \t]|$))'
+    foreach ($category in $categories) {
+        $notes = @($category -split "`n" | Where-Object {
+            $_ -match '^ {0,3}[-*+][ \t]+.*\p{L}' -and
+            $_ -notmatch '^\s*[-*+]\s+\W*(none|n/a|no changes)\W*$'
+        })
+        Assert-Condition ($notes.Count -gt 0) "The '$Version' changelog entry needs release notes in each section."
+    }
+
+    $earlierReleases = @([regex]::Matches($changelog, $datedHeading) | Where-Object {
+        $date = Get-ReleaseDate $_.Groups['date'].Value
+        $null -ne $date -and $date -le $releaseDate -and [version]$_.Groups['version'].Value -lt [version]$Version
+    })
+    if ($earlierReleases.Count -eq 0) {
+        $remediation = '\b(now|no longer|previously|formerly|used to|fixed|fixes|corrected|resolved|addressed|this removes|this fixes|changed from)\b'
+        Assert-Condition ($wording -notmatch $remediation) "The '$Version' changelog entry contains pre-release remediation wording."
+        Assert-Condition ($categories.Count -eq 1 -and $entry -cmatch '^###[ \t]+Added[ \t]*\n') "The first release entry for '$Version' must contain only an Added section."
     }
 }
 
