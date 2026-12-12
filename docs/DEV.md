@@ -76,7 +76,11 @@ The release state is defined by `CHANGELOG.md` and the shipping project's packag
 pwsh -NoProfile -File .\scripts\Validate-Release.ps1 -Version 0.1.1 -Tag v0.1.1 -PackageDirectory .\artifacts\package-gate -RequireFinalizedChangelog
 ```
 
-The tag workflow runs `Validate-Release.ps1` before authentication or publication. Use exactly one `## [X.Y.Z] - YYYY-MM-DD` heading for the target version with a valid date no later than today in UTC. Include a release-note bullet in each category. Notes under `Unreleased` or another heading cannot fill an empty release. Duplicate headings and draft markers such as `Planned`, `Draft` and `Not yet published` fail validation.
+The tag workflow runs `Validate-Release.ps1` before authentication or publication. Use exactly one plain `## [X.Y.Z] - YYYY-MM-DD` heading for the target version with a valid date no later than today in UTC. The validator reads the visible Markdown text of headings and notes. A second heading for the same version fails even if it uses emphasis, inline code or a link.
+
+Give each category at least one bullet describing a change. Markup alone and placeholders such as `None`, `N/A`, `No changes` and `Placeholder` do not count. Notes under `Unreleased` or another release cannot fill an empty category.
+
+Draft markers such as `Planned`, `Draft` and `Not yet published` block the release. Explicit holds such as `DO NOT RELEASE`, `Not ready for release` and `Not for publication` also block it, even across line breaks or alongside complete notes.
 
 The initial release uses only `### Added` and describes capabilities without repair history. Later releases can use `### Changed`, `### Fixed` and transition wording to describe differences from a published version. Review the notes against the package for accuracy and relevance.
 

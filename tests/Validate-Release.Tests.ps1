@@ -223,6 +223,8 @@ Set-Location -LiteralPath $PSScriptRoot
     Test-ReleaseCase 'first release' $finalizedChangelog -Version 0.1.0 -Valid -Workflow
     Test-ReleaseCase 'planned' $finalizedChangelog.Replace('Provides', 'Planned') -Version 0.1.0 -Workflow
     Test-ReleaseCase 'empty first release' "## [0.1.0] - 2026-09-26`n`n### Added" -Version 0.1.0
+    Test-ReleaseCase 'first release placeholder' $finalizedChangelog.Replace('Provides deterministic tool contract verification.', '_None._') -Version 0.1.0 -Workflow
+    Test-ReleaseCase 'first release on hold' "$finalizedChangelog`n- DO NOT RELEASE." -Version 0.1.0 -Workflow
     $initialFix = $finalizedChangelog.Replace('Provides', 'Fixed')
     Test-ReleaseCase 'later version does not make the first release a patch' "## [0.1.1] - 2026-11-08`n`n$initialFix" -Version 0.1.0
     Test-ReleaseCase 'invalid prior date' "$initialFix`n`n## [0.0.1] - 2026-02-30" -Version 0.1.0
@@ -244,6 +246,14 @@ Set-Location -LiteralPath $PSScriptRoot
     Test-ReleaseCase 'fixed' "$heading`n`n$fixed`n`n$history" -Valid -Workflow
     Test-ReleaseCase 'tag mismatch' "$patch`n`n$history" -Tag v0.1.0 -Workflow
     Test-ReleaseCase 'duplicate' "$patch`n`n$patch`n`n$history" -Workflow
+    foreach ($token in @('**[0.1.1]**', '_[0.1.1]_', '`0.1.1`', '[**0.1.1**]', '[v`0.1.1`]', '[0.1.1](release)')) {
+        $conflict = "## $token - Draft`n`n$fixed"
+        Test-ReleaseCase "formatted target before ($token)" "$conflict`n`n$patch`n`n$history" -Workflow
+        Test-ReleaseCase "formatted target after ($token)" "$patch`n`n$conflict`n`n$history" -Workflow
+    }
+    Test-ReleaseCase 'formatted adjacent version' "## **[0.1.10]** - Draft`n`n$patch`n`n$history" -Valid -Workflow
+    Test-ReleaseCase 'formatted version alone' "$($patch.Replace('[0.1.1]', '**[0.1.1]**'))`n`n$history"
+    Test-ReleaseCase 'formatted nested version' "$patch`n`n### _[0.1.2]_`n`n- Another change.`n`n$history"
     foreach ($suffix in @('Planned', 'Draft', '2026-11-08', '2026-02-30', '')) {
         $conflict = "## [0.1.1] - $suffix`n`n$fixed"
         Test-ReleaseCase "conflict before ($suffix)" "$conflict`n`n$patch`n`n$history" -Workflow:($suffix -eq 'Planned')
@@ -254,6 +264,13 @@ Set-Location -LiteralPath $PSScriptRoot
     Test-ReleaseCase 'notes in Unreleased' "## [Unreleased]`n`n$changed`n`n$heading`n`n$history" -Workflow
     Test-ReleaseCase 'empty category after a note' "$patch`n`n### Fixed`n`n$history"
     Test-ReleaseCase 'empty category before a note' "$heading`n`n### Added`n`n$fixed`n`n$history"
+    foreach ($empty in @('_No changes._', '_None._', '_N/A_', '**No changes.**', '`None.`', '[N/A](details)',
+            'Placeholder.', '&nbsp;', '<br>', '<span title="example"></span>', "No`n  changes.")) {
+        Test-ReleaseCase "empty bullet ($empty)" "$heading`n`n### Fixed`n`n- $empty`n`n$history" -Workflow
+    }
+    Test-ReleaseCase 'placeholder before a note' "$heading`n`n### Changed`n- _N/A_`n`n$fixed`n`n$history" -Workflow
+    Test-ReleaseCase 'placeholder after a note' "$patch`n`n### Fixed`n- _None._`n`n$history" -Workflow
+    Test-ReleaseCase 'emphasized fix' "$heading`n`n### Fixed`n* _Fixed_ JSON handling.`n`n$history" -Valid -Workflow
     foreach ($body in @('- ', '- ...', '- None.', '- N/A', '- No changes.', '<!-- - Example change. -->',
             "~~~text`n- Example change.`n~~~", '#### Example', '[0.1.1]: https://example.org/',
             "## Other`n`n$changed", "  ## [0.1.10] - 2026-11-10`n`n$fixed", "# Appendix`n`n$fixed")) {
@@ -266,6 +283,14 @@ Set-Location -LiteralPath $PSScriptRoot
     Test-ReleaseCase 'draft text' "$heading`n`n### Changed`n`n- Draft. Not released.`n`n$history" -Workflow
     Test-ReleaseCase 'pending after a valid note' "$patch`n- Pending release.`n`n$history" -Workflow
     Test-ReleaseCase 'draft before a valid note' "$heading`n`n### Changed`n- Draft.`n- Updated both targets.`n`n$history" -Workflow
+    Test-ReleaseCase 'hold alone' "$heading`n`n### Fixed`n- DO NOT RELEASE.`n`n$history" -Workflow
+    Test-ReleaseCase 'hold before a note' "$heading`n`n### Fixed`n- **DO NOT RELEASE**`n- Fixed a defect.`n`n$history" -Workflow
+    Test-ReleaseCase 'hold after a note' "$patch`n`nDO NOT RELEASE.`n`n$history" -Workflow
+    foreach ($hold in @('DO NOT RELEASE', "Do not`n  release", "_Do_`r`n  **not** release", 'DO&nbsp;NOT<br>RELEASE',
+            'Status: Not ready for release', 'Status: Not for publication', '_Draft._')) {
+        Test-ReleaseCase "hold with valid notes ($hold)" "$patch`n- $hold.`n`n$history" -Workflow
+    }
+    Test-ReleaseCase 'hold in a different release' "$patch`n`n## [0.1.2] - Planned`n- DO NOT RELEASE.`n`n$history" -Valid
     foreach ($status in @('Unreleased', 'Planned', 'Unpublished', 'Not yet published', 'Not released',
             "Not`n  yet released", 'To be released', 'Upcoming', 'Pre-release', 'TBD', 'TODO', 'Work in progress')) {
         Test-ReleaseCase "draft status ($status)" "$patch`n- $status.`n`n$history"

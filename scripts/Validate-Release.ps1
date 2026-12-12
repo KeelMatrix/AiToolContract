@@ -29,6 +29,24 @@ function Get-ReleaseDate([string] $Text) {
     }
 }
 
+function Get-ReleaseText([string] $Markdown) {
+    if ([string]::IsNullOrWhiteSpace($Markdown)) { return '' }
+
+    # Read the visible label of a link or formatted span, excluding tag names and attributes.
+    $html = (ConvertFrom-Markdown -InputObject $Markdown).Html
+    $text = $html -replace '<br\s*/?>', ' ' -replace '<(?:[^"''<>]|"[^"]*"|''[^'']*'')*>', ''
+    return ([Net.WebUtility]::HtmlDecode($text) -replace '\s+', ' ').Trim()
+}
+
+function Get-VersionHeadings([string] $Changelog) {
+    foreach ($heading in [regex]::Matches($Changelog, '(?m)^ {0,3}#{1,6}[ \t]+[^\n]+')) {
+        $text = Get-ReleaseText $heading.Value
+        if ($text -match '^(?:\[\s*)?v?(?<version>\d+\.\d+\.\d+)(?=\]|\s|$)') {
+            [pscustomobject]@{ Version = $Matches.version; Index = $heading.Index }
+        }
+    }
+}
+
 Assert-Condition ($Version -match '^\d+\.\d+\.\d+$') "Version '$Version' is not a stable X.Y.Z version."
 if ($Tag) {
     Assert-Condition ($Tag -ceq "v$Version") "Tag '$Tag' does not match version '$Version'."
@@ -54,8 +72,7 @@ if ($RequireFinalizedChangelog) {
     $changelog = $changelog -replace '(?ms)^ {0,3}(?<fence>```+|~~~+)[^\n]*\n.*?(?:^ {0,3}\k<fence>[ \t]*$|\z)', ''
 
     # Count target headings before checking the date. An undated second entry is a conflict too.
-    $versionHeading = '(?im)^ {0,3}#{1,6}[ \t]+(?:\[[ \t]*)?v?(?<version>\d+\.\d+\.\d+)(?=\]|[ \t]|$)'
-    $targets = @([regex]::Matches($changelog, $versionHeading) | Where-Object { $_.Groups['version'].Value -ceq $Version })
+    $targets = @(Get-VersionHeadings $changelog | Where-Object Version -CEQ $Version)
     Assert-Condition ($targets.Count -eq 1) "CHANGELOG.md must have exactly one release heading for '$Version'."
 
     $target = ($changelog.Substring($targets[0].Index) -split '(?m)\n(?= {0,3}#{1,2}(?:[ \t]|$))', 2)[0]
@@ -67,20 +84,28 @@ if ($RequireFinalizedChangelog) {
     Assert-Condition ($releaseDate.Date -le [DateTime]::UtcNow.Date) 'CHANGELOG.md release date cannot be in the future.'
 
     $entry = $target.Substring($releaseHeader.Length) -replace '^(?:[ \t]*\n)+', ''
-    Assert-Condition ($entry -notmatch $versionHeading) "The '$Version' changelog entry contains a nested release heading."
-    $wording = $entry -replace '[*_`]', '' -replace '\s+', ' '
+    Assert-Condition (@(Get-VersionHeadings $entry).Count -eq 0) "The '$Version' changelog entry contains a nested release heading."
+    # Keep soft wraps with their bullet. Use the same text for content and entry-wide status.
+    $categories = $entry -split '(?m)\n(?= {0,3}###(?:[ \t]|$))'
+    $placeholder = '^[^\p{L}\p{N}]*(none|n/a|no changes|placeholder)[^\p{L}\p{N}]*$'
+    $blocks = foreach ($category in $categories) {
+        $hasNote = $false
+        foreach ($block in $category -split '(?m)\n(?=[ \t]*$| {0,3}(?:[-*+]|#{1,6})[ \t])') {
+            $text = Get-ReleaseText $block
+            if ($block -match '^ {0,3}[-*+][ \t]' -and $text -match '\p{L}' -and $text -notmatch $placeholder) {
+                $hasNote = $true
+            }
+            $text
+        }
+        Assert-Condition $hasNote "The '$Version' changelog entry needs release notes in each section."
+    }
+    $wording = ($blocks -join ' ') -replace '\s+', ' '
+    $hold = '\b(do not (?:release|publish)|not (?:ready )?for (?:release|publication))\b'
+    Assert-Condition ($wording -notmatch $hold) "The '$Version' changelog entry has an explicit release hold."
+
     $draft = '\b(planned|unreleased|unpublished|draft|pending|upcoming|pre[ -]?release|tbd|todo|wip|work in progress|' +
         'not (?:yet )?(?:published|released|final)|to be (?:published|released|determined))\b'
     Assert-Condition ($wording -notmatch $draft) "The '$Version' changelog entry is unfinished."
-
-    $categories = $entry -split '(?m)\n(?= {0,3}###(?:[ \t]|$))'
-    foreach ($category in $categories) {
-        $notes = @($category -split "`n" | Where-Object {
-            $_ -match '^ {0,3}[-*+][ \t]+.*\p{L}' -and
-            $_ -notmatch '^\s*[-*+]\s+\W*(none|n/a|no changes)\W*$'
-        })
-        Assert-Condition ($notes.Count -gt 0) "The '$Version' changelog entry needs release notes in each section."
-    }
 
     $earlierReleases = @([regex]::Matches($changelog, $datedHeading) | Where-Object {
         $date = Get-ReleaseDate $_.Groups['date'].Value
