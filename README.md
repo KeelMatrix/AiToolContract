@@ -36,7 +36,7 @@ No model, provider, API key, or network call is required. Capture reads callable
 
 The package targets `net8.0` and `netstandard2.0` and is intended for cross-platform .NET applications on Windows, Linux, and macOS.
 
-The [unreleased build](CHANGELOG.md#unreleased) requires `System.Text.Json` 10.0.16 or later on both targets. It keeps the `Microsoft.Extensions.AI.Abstractions` range at 10.x. Version 0.1.0 gets its JSON dependency through the selected abstractions package.
+[AiToolContract 0.1.1](CHANGELOG.md) requires `System.Text.Json` 10.0.16 or later on both targets. The supported `Microsoft.Extensions.AI.Abstractions` range remains 10.x. AiToolContract 0.1.0 relied on the transitive JSON dependency from that package.
 
 ## What is classified
 
@@ -54,7 +54,7 @@ The configured `AiToolContractLimits` are enforced consistently during capture, 
 
 ## Documentation
 
-The root [website classification manifest](keelmatrix.website.json) declares this library as the public product family's primary package. It supports discovery of existing published versions; future versions also carry matching classification tags.
+The root [website classification manifest](keelmatrix.website.json) declares this library as the public product family's primary package. It supports discovery of existing releases. Packages starting with 0.1.1 also carry matching classification tags.
 
 - [Capture and verification workflow](docs/WORKFLOW.md)
 - [Compatibility categories and examples](docs/COMPATIBILITY.md)
